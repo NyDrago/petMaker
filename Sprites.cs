@@ -19,7 +19,7 @@ public static class AnimationSlots
     public static bool IsRest(string key) => key is "sit" or "lay" or "sitfree" or "layfree";
 }
 
-public sealed record Clip(Bitmap[] Frames, double Fps, AnchorPoint?[] Anchors, bool Mirror = false);
+public sealed record Clip(Bitmap[] Frames, double Fps, AnchorPoint?[] Anchors, string[] Paths, bool Mirror = false);
 
 public sealed class PetSprites : IDisposable
 {
@@ -31,9 +31,9 @@ public sealed class PetSprites : IDisposable
     public int MaxHeight { get; private set; }
     public int MaxSide => Math.Max(MaxWidth, MaxHeight);
 
-    PetSprites(Bitmap main)
+    PetSprites(Bitmap main, string mainPath)
     {
-        _main = new Clip(new[] { main }, 1, new AnchorPoint?[] { null });
+        _main = new Clip(new[] { main }, 1, new AnchorPoint?[] { null }, new[] { mainPath });
         Track(main);
     }
 
@@ -46,20 +46,22 @@ public sealed class PetSprites : IDisposable
 
     public static PetSprites Load(PetStore store, PetDef pet)
     {
-        var sprites = new PetSprites(new Bitmap(store.ImagePath(pet)));
+        var sprites = new PetSprites(new Bitmap(store.ImagePath(pet)), store.ImagePath(pet));
         foreach (var (slot, anim) in pet.Animations)
         {
             var frames = new List<Bitmap>();
             var anchors = new List<AnchorPoint?>();
+            var paths = new List<string>();
             for (var i = 0; i < anim.Frames.Count; i++)
             {
                 try { frames.Add(new Bitmap(store.FramePath(anim.Frames[i]))); }
                 catch { continue; }
+                paths.Add(store.FramePath(anim.Frames[i]));
                 anchors.Add(i < anim.Anchors.Count ? anim.Anchors[i] : null);
             }
             if (frames.Count == 0) continue;
             foreach (var frame in frames) sprites.Track(frame);
-            sprites._clips[slot] = new Clip(frames.ToArray(), Math.Max(0.1, anim.Fps), anchors.ToArray(), anim.Mirror);
+            sprites._clips[slot] = new Clip(frames.ToArray(), Math.Max(0.1, anim.Fps), anchors.ToArray(), paths.ToArray(), anim.Mirror);
         }
         return sprites;
     }

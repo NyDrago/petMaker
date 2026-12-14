@@ -31,6 +31,10 @@ public sealed class PetWindow : Window
     readonly bool _coverTaskbar;
     readonly bool _gravity;
 
+    readonly Dictionary<string, byte[]?> _masks = new();
+    IntPtr _xid;
+    string? _shapeKey;
+
     Clip _clip;
     int _frame;
     double _frameTime;
@@ -136,6 +140,7 @@ public sealed class PetWindow : Window
         _timer.Tick += (_, _) => Step();
         Opened += (_, _) =>
         {
+            _xid = InputShape.WindowId(this);
             if (WalkArea() is { } area)
             {
                 var (w, h) = WindowPixels();
@@ -152,6 +157,40 @@ public sealed class PetWindow : Window
             _timer.Stop();
             _sprites.Dispose();
         };
+    }
+
+    byte[]? MaskFor(string path, bool flip, int width, int height)
+    {
+        var key = $"{path}|{flip}|{width}|{height}";
+        if (_masks.TryGetValue(key, out var cached)) return cached;
+
+        var alpha = InputShape.LoadAlpha(path);
+        if (alpha is null)
+        {
+            _masks[key] = null;
+            return null;
+        }
+
+        foreach (var mirrored in new[] { false, true })
+            _masks[$"{path}|{mirrored}|{width}|{height}"] = InputShape.BuildMask(alpha, width, height, mirrored);
+        return _masks[key];
+    }
+
+    void UpdateShape()
+    {
+        if (_xid == IntPtr.Zero || _frame >= _clip.Paths.Length) return;
+
+        var path = _clip.Paths[_frame];
+        var flip = _flip.ScaleX < 0;
+        var width = Math.Max(1, (int)Math.Round(_image.Width * RenderScaling));
+        var height = Math.Max(1, (int)Math.Round(_image.Height * RenderScaling));
+        var key = $"{path}|{flip}|{width}|{height}";
+        if (key == _shapeKey) return;
+        _shapeKey = key;
+
+        if (MaskFor(path, flip, width, height) is not { } bits) return;
+        var (w, h) = WindowPixels();
+        InputShape.Apply(_xid, bits, width, height, (w - width) / 2, h - height);
     }
 
     PixelPoint ScreenPoint(Point p) => new(
@@ -327,6 +366,7 @@ public sealed class PetWindow : Window
                 Position = new PixelPoint(
                     _mouse.X - (int)Math.Round(hold.X),
                     _mouse.Y - (int)Math.Round(hold.Y));
+            UpdateShape();
             return;
         }
         if (WalkArea() is not { } area) return;
@@ -369,5 +409,6 @@ public sealed class PetWindow : Window
         if (target != Position) Position = target;
 
         UpdateAnimation(_falling ? "fall" : _walking ? "walk" : _pose, dt);
+        UpdateShape();
     }
 }

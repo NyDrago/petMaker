@@ -15,7 +15,7 @@ public partial class MainWindow : Window
 {
     readonly PetStore _store = new();
     readonly ObservableCollection<PetItem> _items = new();
-    int _running;
+    readonly List<(PetDef Def, PetWindow Window)> _pets = new();
 
     public MainWindow()
     {
@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         ImportBtn.Click += async (_, _) => await ImportAsync();
         RunBtn.Click += (_, _) => RunSelected();
         DeleteBtn.Click += (_, _) => DeleteSelected();
+        StopAllBtn.Click += (_, _) => StopAll();
         PetList.DoubleTapped += (_, _) => RunSelected();
 
         Status.Text = $"Saved in {PetStore.Root}";
@@ -86,16 +87,43 @@ public partial class MainWindow : Window
             var speed = item.Def.Speed > 0 ? item.Def.Speed : PetWindow.DefaultSpeed;
 
             var win = new PetWindow(sprites, size, item.Def.WalkOverTaskbar, item.Def.Gravity, speed, item.Def.WalkUrge, item.Def.SitUrge, item.Def.LayUrge, item.Def.SitSame, item.Def.LaySame);
-            win.Closed += (_, _) => Status.Text = $"{--_running} pet(s) running";
+            _pets.Add((item.Def, win));
+            win.Closed += (_, _) =>
+            {
+                _pets.RemoveAll(p => p.Window == win);
+                Status.Text = $"{_pets.Count} pet(s) running";
+            };
             win.Show();
-            Status.Text = $"{++_running} pet(s) running";
+            Status.Text = $"{_pets.Count} pet(s) running";
         }
         catch (Exception ex) { Status.Text = $"Run failed: {ex.Message}"; }
+    }
+
+    int StopPet(PetDef def)
+    {
+        var running = _pets.Where(p => p.Def == def).ToList();
+        foreach (var p in running) p.Window.Close();
+        return running.Count;
+    }
+
+    void StopAll()
+    {
+        var count = _pets.Count;
+        foreach (var p in _pets.ToList()) p.Window.Close();
+        Status.Text = count == 0 ? "No pets running" : $"Closed {count} pet(s)";
+    }
+
+    void OnStopClick(object? sender, RoutedEventArgs e)
+    {
+        if ((sender as Button)?.DataContext is not PetItem item) return;
+        var count = StopPet(item.Def);
+        Status.Text = count == 0 ? $"{item.Name} isn't running" : $"Closed {count} {item.Name}";
     }
 
     void DeleteSelected()
     {
         if (PetList.SelectedItem is not PetItem item) return;
+        StopPet(item.Def);
         _store.Remove(item.Def);
         _items.Remove(item);
     }
