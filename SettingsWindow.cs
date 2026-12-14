@@ -15,6 +15,7 @@ public sealed class SettingsWindow : Window
     readonly Dictionary<string, TextBlock> _counts = new();
     readonly Dictionary<string, List<AnchorPoint?>> _anchors = new();
     readonly Dictionary<string, NumericUpDown> _fps = new();
+    readonly Dictionary<string, CheckBox> _mirror = new();
     readonly NumericUpDown _size;
     readonly NumericUpDown _speed;
     readonly NumericUpDown _urge;
@@ -188,8 +189,15 @@ public sealed class SettingsWindow : Window
         var fpsBox = Rate(fps);
         _fps[key] = fpsBox;
 
-        var pick = new Button { Content = "Set frames…" };
-        pick.Click += async (_, _) => await PickFramesAsync(key);
+        var mirror = new CheckBox
+        {
+            Content = "Mirror",
+            IsChecked = _pet.Animations.TryGetValue(key, out var saved) && saved.Mirror,
+        };
+        _mirror[key] = mirror;
+
+        var pick = new Button { Content = "Frames…" };
+        pick.Click += async (_, _) => await EditFramesAsync(key);
 
         var clear = new Button { Content = "Clear" };
         clear.Click += (_, _) =>
@@ -210,6 +218,7 @@ public sealed class SettingsWindow : Window
                 count,
                 new TextBlock { Text = "FPS", VerticalAlignment = VerticalAlignment.Center },
                 fpsBox,
+                mirror,
                 pick,
                 clear,
             },
@@ -266,26 +275,29 @@ public sealed class SettingsWindow : Window
         _counts[key].Text = frames == 0 ? "no frames" : $"{frames} frame(s)";
     }
 
-    async Task PickFramesAsync(string key)
+    (List<string> Paths, List<AnchorPoint?> Anchors) CurrentFrames(string key)
     {
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        if (_staged.TryGetValue(key, out var staged))
+            return (staged.ToList(), _anchors.TryGetValue(key, out var chosen) ? chosen.ToList() : new List<AnchorPoint?>());
+        if (_pet.Animations.TryGetValue(key, out var anim))
+            return (anim.Frames.Select(_store.FramePath).ToList(), anim.Anchors.ToList());
+        return (new List<string>(), new List<AnchorPoint?>());
+    }
+
+    async Task EditFramesAsync(string key)
+    {
+        try
         {
-            Title = "Pick the frames in order",
-            AllowMultiple = true,
-            FileTypeFilter = new[] { FilePickerFileTypes.ImageAll },
-        });
+            var (paths, anchors) = CurrentFrames(key);
+            var label = AnimationSlots.All.First(s => s.Key == key).Label;
+            var result = await new FramesWindow($"{label} frames", paths, anchors).ShowDialog<FrameEdit?>(this);
+            if (result is null) return;
 
-        var paths = files
-            .Select(f => f.TryGetLocalPath())
-            .Where(p => p is not null)
-            .Select(p => p!)
-            .ToList();
-        if (paths.Count == 0) return;
-
-        paths.Sort(NaturalCompare);
-        _staged[key] = paths;
-        _anchors.Remove(key);
-        RefreshCount(key);
+            _staged[key] = result.Paths;
+            _anchors[key] = result.Anchors;
+            RefreshCount(key);
+        }
+        catch (Exception ex) { _error.Text = $"Couldn't open frames: {ex.Message}"; }
     }
 
     void Apply()
@@ -305,12 +317,14 @@ public sealed class SettingsWindow : Window
             foreach (var (key, _) in AnimationSlots.All)
             {
                 var fps = (double)(_fps[key].Value ?? 8m);
+                var mirror = _mirror[key].IsChecked == true;
                 _anchors.TryGetValue(key, out var anchors);
                 if (_staged.TryGetValue(key, out var paths))
-                    _store.SetAnimation(_pet, key, paths, fps, anchors);
+                    _store.SetAnimation(_pet, key, paths, fps, anchors, mirror);
                 else if (_pet.Animations.TryGetValue(key, out var anim))
                 {
                     anim.Fps = fps;
+                    anim.Mirror = mirror;
                     if (anchors is not null) anim.Anchors = anchors;
                 }
             }
@@ -322,35 +336,5 @@ public sealed class SettingsWindow : Window
         {
             _error.Text = $"Couldn't save: {ex.Message}";
         }
-    }
-
-    static int NaturalCompare(string left, string right)
-    {
-        var a = Path.GetFileName(left);
-        var b = Path.GetFileName(right);
-        int i = 0, j = 0;
-
-        while (i < a.Length && j < b.Length)
-        {
-            if (char.IsDigit(a[i]) && char.IsDigit(b[j]))
-            {
-                int si = i, sj = j;
-                while (i < a.Length && char.IsDigit(a[i])) i++;
-                while (j < b.Length && char.IsDigit(b[j])) j++;
-                var na = a[si..i].TrimStart('0');
-                var nb = b[sj..j].TrimStart('0');
-                if (na.Length != nb.Length) return na.Length - nb.Length;
-                var digits = string.CompareOrdinal(na, nb);
-                if (digits != 0) return digits;
-            }
-            else
-            {
-                var c = char.ToUpperInvariant(a[i]).CompareTo(char.ToUpperInvariant(b[j]));
-                if (c != 0) return c;
-                i++;
-                j++;
-            }
-        }
-        return (a.Length - i) - (b.Length - j);
     }
 }

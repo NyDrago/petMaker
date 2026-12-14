@@ -13,6 +13,7 @@ public sealed class AnimationDef
     public List<string> Frames { get; set; } = new();
     public List<AnchorPoint?> Anchors { get; set; } = new();
     public double Fps { get; set; } = 8;
+    public bool Mirror { get; set; }
 }
 
 public sealed class PetDef
@@ -72,32 +73,53 @@ public sealed class PetStore
         return pet;
     }
 
-    public void SetAnimation(PetDef pet, string slot, IReadOnlyList<string> sources, double fps, IReadOnlyList<AnchorPoint?>? anchors = null)
+    public void SetAnimation(PetDef pet, string slot, IReadOnlyList<string> sources, double fps, IReadOnlyList<AnchorPoint?>? anchors = null, bool mirror = false)
     {
-        DeleteFrames(pet, slot);
-        pet.Animations.Remove(slot);
-        if (sources.Count == 0) return;
+        var old = pet.Animations.TryGetValue(slot, out var previous) ? previous.Frames.ToList() : new List<string>();
+
+        if (sources.Count == 0)
+        {
+            pet.Animations.Remove(slot);
+            DeleteFiles(old);
+            return;
+        }
 
         Directory.CreateDirectory(Root);
-        var anim = new AnimationDef { Fps = fps };
-        for (var i = 0; i < sources.Count; i++)
+        var stamp = Guid.NewGuid().ToString("N")[..8];
+        var anim = new AnimationDef { Fps = fps, Mirror = mirror };
+        try
         {
-            var file = $"{pet.Id}_{slot}_{i:D3}{Path.GetExtension(sources[i]).ToLowerInvariant()}";
-            File.Copy(sources[i], FramePath(file), overwrite: true);
-            anim.Frames.Add(file);
+            for (var i = 0; i < sources.Count; i++)
+            {
+                var file = $"{pet.Id}_{slot}_{stamp}_{i:D3}{Path.GetExtension(sources[i]).ToLowerInvariant()}";
+                File.Copy(sources[i], FramePath(file), overwrite: true);
+                anim.Frames.Add(file);
+            }
         }
+        catch
+        {
+            DeleteFiles(anim.Frames);
+            throw;
+        }
+
         for (var i = 0; i < sources.Count; i++)
             anim.Anchors.Add(anchors is not null && i < anchors.Count ? anchors[i] : null);
+
         pet.Animations[slot] = anim;
+        DeleteFiles(old);
+    }
+
+    void DeleteFiles(IEnumerable<string> files)
+    {
+        foreach (var file in files)
+        {
+            try { File.Delete(FramePath(file)); } catch { }
+        }
     }
 
     void DeleteFrames(PetDef pet, string slot)
     {
-        if (!pet.Animations.TryGetValue(slot, out var anim)) return;
-        foreach (var file in anim.Frames)
-        {
-            try { File.Delete(FramePath(file)); } catch { }
-        }
+        if (pet.Animations.TryGetValue(slot, out var anim)) DeleteFiles(anim.Frames);
     }
 
     public void Remove(PetDef pet)

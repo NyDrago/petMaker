@@ -19,7 +19,7 @@ public static class AnimationSlots
     public static bool IsRest(string key) => key is "sit" or "lay" or "sitfree" or "layfree";
 }
 
-public sealed record Clip(Bitmap[] Frames, double Fps, AnchorPoint?[] Anchors);
+public sealed record Clip(Bitmap[] Frames, double Fps, AnchorPoint?[] Anchors, bool Mirror = false);
 
 public sealed class PetSprites : IDisposable
 {
@@ -59,7 +59,7 @@ public sealed class PetSprites : IDisposable
             }
             if (frames.Count == 0) continue;
             foreach (var frame in frames) sprites.Track(frame);
-            sprites._clips[slot] = new Clip(frames.ToArray(), Math.Max(0.1, anim.Fps), anchors.ToArray());
+            sprites._clips[slot] = new Clip(frames.ToArray(), Math.Max(0.1, anim.Fps), anchors.ToArray(), anim.Mirror);
         }
         return sprites;
     }

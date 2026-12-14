@@ -41,6 +41,7 @@ public sealed class PetWindow : Window
     double _dx = 1;
     double _dy;
     bool _walking = true;
+    bool _faceLeft;
     bool _falling;
     string _pose = "idle";
     bool _dragging;
@@ -182,6 +183,7 @@ public sealed class PetWindow : Window
     {
         var bitmap = _clip.Frames[_frame];
         _image.Source = bitmap;
+        _flip.ScaleX = (_faceLeft ^ _clip.Mirror) ? -1 : 1;
         _image.Width = Math.Max(1, Math.Round(bitmap.PixelSize.Width * _scale));
         _image.Height = Math.Max(1, Math.Round(bitmap.PixelSize.Height * _scale));
     }
@@ -228,7 +230,9 @@ public sealed class PetWindow : Window
     {
         _dx = dx;
         _dy = dy;
-        if (Math.Abs(dx) > 0.05) _flip.ScaleX = dx < 0 ? -1 : 1;
+        if (Math.Abs(dx) <= 0.05) return;
+        _faceLeft = dx < 0;
+        _flip.ScaleX = (_faceLeft ^ _clip.Mirror) ? -1 : 1;
     }
 
     void NextState(bool canRest, bool onTaskbar)
