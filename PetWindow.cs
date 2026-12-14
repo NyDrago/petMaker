@@ -92,7 +92,9 @@ public sealed class PetWindow : Window
 
         var close = new MenuItem { Header = "Close this pet" };
         close.Click += (_, _) => Close();
-        ContextMenu = new ContextMenu { Items = { close } };
+        var open = new MenuItem { Header = "Open Pet Maker" };
+        open.Click += (_, _) => (Application.Current as App)?.ShowMain();
+        ContextMenu = new ContextMenu { Items = { open, close } };
 
         PointerPressed += (_, e) =>
         {

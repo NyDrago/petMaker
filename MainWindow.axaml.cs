@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
@@ -17,6 +18,9 @@ public partial class MainWindow : Window
     readonly ObservableCollection<PetItem> _items = new();
     readonly List<(PetDef Def, PetWindow Window)> _pets = new();
 
+    public IReadOnlyList<(PetDef Def, PetWindow Window)> RunningPets => _pets;
+    public event Action? PetsChanged;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -29,6 +33,29 @@ public partial class MainWindow : Window
         RunBtn.Click += (_, _) => RunSelected();
         DeleteBtn.Click += (_, _) => DeleteSelected();
         StopAllBtn.Click += (_, _) => StopAll();
+
+        var app = (App)Application.Current!;
+        DarkSwitch.IsChecked = app.Prefs.Dark;
+        HideTraySwitch.IsChecked = app.Prefs.HideTray;
+        DarkSwitch.IsCheckedChanged += (_, _) =>
+        {
+            app.Prefs.Dark = DarkSwitch.IsChecked == true;
+            app.Prefs.Save();
+            app.ApplyTheme();
+        };
+        HideTraySwitch.IsCheckedChanged += (_, _) =>
+        {
+            app.Prefs.HideTray = HideTraySwitch.IsChecked == true;
+            app.Prefs.Save();
+            app.ApplyTray();
+        };
+
+        Closing += (_, e) =>
+        {
+            if (e.CloseReason != WindowCloseReason.WindowClosing || app.Exiting || !app.TrayVisible) return;
+            e.Cancel = true;
+            Hide();
+        };
         PetList.DoubleTapped += (_, _) => RunSelected();
 
         Status.Text = $"Saved in {PetStore.Root}";
@@ -92,9 +119,11 @@ public partial class MainWindow : Window
             {
                 _pets.RemoveAll(p => p.Window == win);
                 Status.Text = $"{_pets.Count} pet(s) running";
+                PetsChanged?.Invoke();
             };
             win.Show();
             Status.Text = $"{_pets.Count} pet(s) running";
+            PetsChanged?.Invoke();
         }
         catch (Exception ex) { Status.Text = $"Run failed: {ex.Message}"; }
     }
@@ -106,7 +135,7 @@ public partial class MainWindow : Window
         return running.Count;
     }
 
-    void StopAll()
+    public void StopAll()
     {
         var count = _pets.Count;
         foreach (var p in _pets.ToList()) p.Window.Close();
