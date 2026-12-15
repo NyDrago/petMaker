@@ -30,6 +30,10 @@ public sealed class PetDef
     public int LayUrge { get; set; }
     public bool SitSame { get; set; } = true;
     public bool LaySame { get; set; } = true;
+    public bool ClimbEnabled { get; set; }
+    public int ClimbUrge { get; set; } = 30;
+    public string ClimbMode { get; set; } = "separate";
+    public int SlopeSteepness { get; set; } = 60;
     public Dictionary<string, AnimationDef> Animations { get; set; } = new();
 }
 

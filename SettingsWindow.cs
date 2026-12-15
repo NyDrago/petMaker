@@ -16,6 +16,8 @@ public sealed class SettingsWindow : Window
     readonly Dictionary<string, List<AnchorPoint?>> _anchors = new();
     readonly Dictionary<string, NumericUpDown> _fps = new();
     readonly Dictionary<string, CheckBox> _mirror = new();
+    static readonly string[] ClimbModes = { "separate", "reversed", "up", "down" };
+
     readonly TextBox _name;
     readonly NumericUpDown _size;
     readonly NumericUpDown _speed;
@@ -26,6 +28,10 @@ public sealed class SettingsWindow : Window
     readonly CheckBox _gravity;
     readonly CheckBox _sitSame;
     readonly CheckBox _laySame;
+    readonly CheckBox _climbOn;
+    readonly ComboBox _climbMode;
+    readonly NumericUpDown _climbUrge;
+    readonly NumericUpDown _slope;
     readonly TextBlock _error;
 
     public SettingsWindow(PetStore store, PetDef pet, int size, int speed)
@@ -51,6 +57,21 @@ public sealed class SettingsWindow : Window
         _gravity = new CheckBox { IsChecked = pet.Gravity };
         _sitSame = new CheckBox { IsChecked = pet.SitSame };
         _laySame = new CheckBox { IsChecked = pet.LaySame };
+        _climbOn = new CheckBox { IsChecked = pet.ClimbEnabled };
+        _climbUrge = Number(0, 100, 5, Math.Clamp(pet.ClimbUrge, 0, 100));
+        _slope = Number(0, 100, 5, Math.Clamp(pet.SlopeSteepness, 0, 100));
+        _climbMode = new ComboBox
+        {
+            ItemsSource = new[]
+            {
+                "Separate up and down animations",
+                "One animation, played backwards for the other direction",
+                "Up only",
+                "Down only",
+            },
+            SelectedIndex = Math.Max(0, Array.IndexOf(ClimbModes, pet.ClimbMode)),
+            MinWidth = 340,
+        };
         _error = new TextBlock { Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap };
 
         var grid = NewForm();
@@ -58,6 +79,7 @@ public sealed class SettingsWindow : Window
         AddFormRow(grid, "Size (px, largest frame)", _size);
         AddFormRow(grid, "Walk speed (px/second)", _speed);
         AddFormRow(grid, "Walk urge (0 = always idle, 100 = always walking)", _urge);
+        AddFormRow(grid, "Slope steepness (how steeply they walk up or down: 0 = flat, 100 = straight)", _slope);
         AddFormRow(grid, "Can cover the taskbar", _taskbar);
         AddFormRow(grid, "Gravity (falls and stays on the bottom)", _gravity);
 
@@ -69,11 +91,12 @@ public sealed class SettingsWindow : Window
         });
 
         foreach (var (key, label) in AnimationSlots.All)
-            if (!AnimationSlots.IsRest(key))
+            if (!AnimationSlots.IsRest(key) && !AnimationSlots.IsClimb(key))
                 AddFormRow(grid, label, BuildSlot(key));
 
         AddSpanned(grid, BuildGroup("Sitting", _sitUrge, "sit", "sitfree", _sitSame));
         AddSpanned(grid, BuildGroup("Laying", _layUrge, "lay", "layfree", _laySame));
+        AddSpanned(grid, BuildClimbGroup());
 
         var save = new Button { Content = "Save" };
         save.Click += (_, _) => Apply();
@@ -117,7 +140,7 @@ public sealed class SettingsWindow : Window
         RowSpacing = 12,
     };
 
-    static void AddFormRow(Grid form, string label, Control control)
+    static TextBlock AddFormRow(Grid form, string label, Control control)
     {
         var row = form.RowDefinitions.Count;
         form.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
@@ -128,6 +151,7 @@ public sealed class SettingsWindow : Window
         Grid.SetColumn(control, 1);
         form.Children.Add(text);
         form.Children.Add(control);
+        return text;
     }
 
     static void AddSpanned(Grid form, Control control)
@@ -155,6 +179,56 @@ public sealed class SettingsWindow : Window
         return new Expander
         {
             Header = title,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Content = form,
+        };
+    }
+
+    Control BuildClimbGroup()
+    {
+        var up = BuildSlot("climbup");
+        var down = BuildSlot("climbdown");
+
+        var form = NewForm();
+        form.Margin = new Thickness(8);
+        AddFormRow(form, "Use climbing (needs gravity off)", _climbOn);
+        AddFormRow(form, "Climb urge (0 = never, 100 = always)", _climbUrge);
+        AddFormRow(form, "Up and down", _climbMode);
+        var upLabel = AddFormRow(form, "Climb up animation", up);
+        var downLabel = AddFormRow(form, "Climb down animation", down);
+        AddSpanned(form, new TextBlock
+        {
+            Text = "Climbs use the slope steepness from the main settings. Use Set point… on a climb animation to mark where the pet should stand when the climb ends. The pet moves there when the animation finishes so nothing jumps. Mark the last frame, and the first frame too when one animation is played backwards. Frames without a point leave the pet where it is.",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.7,
+        });
+
+        void Refresh()
+        {
+            var on = _climbOn.IsChecked == true;
+            var mode = ClimbModes[Math.Max(0, _climbMode.SelectedIndex)];
+            var showUp = mode != "down";
+            var showDown = mode is "separate" or "down";
+
+            _climbUrge.IsEnabled = on;
+            _climbMode.IsEnabled = on;
+            up.IsEnabled = on;
+            down.IsEnabled = on;
+
+            upLabel.IsVisible = showUp;
+            up.IsVisible = showUp;
+            downLabel.IsVisible = showDown;
+            down.IsVisible = showDown;
+            upLabel.Text = mode == "reversed" ? "Climb animation (played backwards to go down)" : "Climb up animation";
+        }
+
+        _climbOn.IsCheckedChanged += (_, _) => Refresh();
+        _climbMode.SelectionChanged += (_, _) => Refresh();
+        Refresh();
+
+        return new Expander
+        {
+            Header = "Climbing",
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Content = form,
         };
@@ -227,7 +301,7 @@ public sealed class SettingsWindow : Window
             },
         };
 
-        if (key is "drag" or "sit" or "lay")
+        if (key is "drag" or "sit" or "lay" or "climbup" or "climbdown")
         {
             var point = new Button { Content = "Set point…" };
             point.Click += async (_, _) => await PickAnchorsAsync(key);
@@ -261,7 +335,9 @@ public sealed class SettingsWindow : Window
 
             var hint = key == "drag"
                 ? "Click the point on each frame where the mouse should hold the pet. Frames without a point keep the spot you grabbed."
-                : "Click the point on each frame that should touch the top of the taskbar. Anything below it overlaps the taskbar. Frames without a point rest on their bottom edge.";
+                : AnimationSlots.IsClimb(key)
+                    ? "Click the spot where the pet's feet should end up when the climb finishes. Mark the last frame, and the first frame too if this animation is also played backwards. Frames without a point leave the pet where it is."
+                    : "Click the point on each frame that should touch the top of the taskbar. Anything below it overlaps the taskbar. Frames without a point rest on their bottom edge.";
 
             var result = await new AnchorWindow($"{key} point", hint, paths, existing)
                 .ShowDialog<List<AnchorPoint?>?>(this);
@@ -318,6 +394,10 @@ public sealed class SettingsWindow : Window
             _pet.LaySame = _laySame.IsChecked == true;
             _pet.WalkOverTaskbar = _taskbar.IsChecked == true;
             _pet.Gravity = _gravity.IsChecked == true;
+            _pet.ClimbEnabled = _climbOn.IsChecked == true;
+            _pet.ClimbUrge = (int)(_climbUrge.Value ?? 0);
+            _pet.SlopeSteepness = (int)(_slope.Value ?? 60);
+            _pet.ClimbMode = ClimbModes[Math.Max(0, _climbMode.SelectedIndex)];
 
             foreach (var (key, _) in AnimationSlots.All)
             {

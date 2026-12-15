@@ -154,7 +154,7 @@ public partial class MainWindow : Window
             var size = item.Def.Size > 0 ? item.Def.Size : Math.Min(256, sprites.MaxSide);
             var speed = item.Def.Speed > 0 ? item.Def.Speed : PetWindow.DefaultSpeed;
 
-            var win = new PetWindow(sprites, size, item.Def.WalkOverTaskbar, item.Def.Gravity, speed, item.Def.WalkUrge, item.Def.SitUrge, item.Def.LayUrge, item.Def.SitSame, item.Def.LaySame);
+            var win = new PetWindow(sprites, size, item.Def.WalkOverTaskbar, item.Def.Gravity, speed, item.Def.WalkUrge, item.Def.SitUrge, item.Def.LayUrge, item.Def.SitSame, item.Def.LaySame, item.Def.ClimbEnabled, item.Def.ClimbUrge, item.Def.ClimbMode, item.Def.SlopeSteepness);
             _pets.Add((item.Def, win));
             win.Closed += (_, _) =>
             {

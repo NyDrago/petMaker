@@ -7,16 +7,22 @@ public static class AnimationSlots
     public static readonly (string Key, string Label)[] All =
     {
         ("idle", "Idle animation"),
-        ("walk", "Walk animation"),
+        ("walk", "Walk animation (left and right)"),
+        ("walkup", "Walk up animation"),
+        ("walkdown", "Walk down animation"),
         ("fall", "Fall animation"),
         ("drag", "Carried animation"),
         ("sit", "Sit animation (on taskbar)"),
         ("lay", "Lay animation (on taskbar)"),
         ("sitfree", "Sit animation (away from taskbar)"),
         ("layfree", "Lay animation (away from taskbar)"),
+        ("climbup", "Climb up animation"),
+        ("climbdown", "Climb down animation"),
     };
 
     public static bool IsRest(string key) => key is "sit" or "lay" or "sitfree" or "layfree";
+
+    public static bool IsClimb(string key) => key is "climbup" or "climbdown";
 }
 
 public sealed record Clip(Bitmap[] Frames, double Fps, AnchorPoint?[] Anchors, string[] Paths, bool Mirror = false);
