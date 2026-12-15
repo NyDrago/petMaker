@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -7,9 +9,37 @@ using Avalonia.Platform.Storage;
 
 namespace PetMaker;
 
-public sealed record PetItem(PetDef Def, Bitmap Thumb)
+public sealed class PetItem : INotifyPropertyChanged
 {
+    bool _isRunning;
+
+    public PetItem(PetDef def, Bitmap thumb)
+    {
+        Def = def;
+        Thumb = thumb;
+    }
+
+    public PetDef Def { get; }
+    public Bitmap Thumb { get; }
     public string Name => Def.Name;
+
+    public bool IsRunning
+    {
+        get => _isRunning;
+        set
+        {
+            if (_isRunning == value) return;
+            _isRunning = value;
+            Changed();
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public void RefreshName() => Changed(nameof(Name));
+
+    void Changed([CallerMemberName] string? property = null) =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
 }
 
 public partial class MainWindow : Window
@@ -99,9 +129,20 @@ public partial class MainWindow : Window
             var speed = item.Def.Speed > 0 ? item.Def.Speed : PetWindow.DefaultSpeed;
 
             var saved = await new SettingsWindow(_store, item.Def, size, speed).ShowDialog<bool>(this);
-            if (saved) Status.Text = $"{item.Name} settings saved";
+            if (saved)
+            {
+                item.RefreshName();
+                PetsChanged?.Invoke();
+                Status.Text = $"{item.Name} settings saved";
+            }
         }
         catch (Exception ex) { Status.Text = $"Settings failed: {ex.Message}"; }
+    }
+
+    void RefreshRunning()
+    {
+        foreach (var item in _items)
+            item.IsRunning = _pets.Any(p => p.Def == item.Def);
     }
 
     void RunSelected()
@@ -118,10 +159,12 @@ public partial class MainWindow : Window
             win.Closed += (_, _) =>
             {
                 _pets.RemoveAll(p => p.Window == win);
+                RefreshRunning();
                 Status.Text = $"{_pets.Count} pet(s) running";
                 PetsChanged?.Invoke();
             };
             win.Show();
+            RefreshRunning();
             Status.Text = $"{_pets.Count} pet(s) running";
             PetsChanged?.Invoke();
         }

@@ -16,6 +16,7 @@ public sealed class SettingsWindow : Window
     readonly Dictionary<string, List<AnchorPoint?>> _anchors = new();
     readonly Dictionary<string, NumericUpDown> _fps = new();
     readonly Dictionary<string, CheckBox> _mirror = new();
+    readonly TextBox _name;
     readonly NumericUpDown _size;
     readonly NumericUpDown _speed;
     readonly NumericUpDown _urge;
@@ -40,6 +41,7 @@ public sealed class SettingsWindow : Window
         CanResize = true;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
+        _name = new TextBox { Text = pet.Name, MinWidth = 240, MaxLength = 60 };
         _size = Number(16, 1024, 8, size);
         _speed = Number(5, 600, 5, speed);
         _urge = Number(0, 100, 5, Math.Clamp(pet.WalkUrge, 0, 100));
@@ -52,6 +54,7 @@ public sealed class SettingsWindow : Window
         _error = new TextBlock { Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap };
 
         var grid = NewForm();
+        AddFormRow(grid, "Name", _name);
         AddFormRow(grid, "Size (px, largest frame)", _size);
         AddFormRow(grid, "Walk speed (px/second)", _speed);
         AddFormRow(grid, "Walk urge (0 = always idle, 100 = always walking)", _urge);
@@ -304,6 +307,8 @@ public sealed class SettingsWindow : Window
     {
         try
         {
+            var name = _name.Text?.Trim();
+            if (!string.IsNullOrEmpty(name)) _pet.Name = name;
             _pet.Size = (int)(_size.Value ?? 0);
             _pet.Speed = (int)(_speed.Value ?? 0);
             _pet.WalkUrge = (int)(_urge.Value ?? 60);
