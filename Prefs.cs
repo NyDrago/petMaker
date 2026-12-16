@@ -6,7 +6,11 @@ public sealed class AppPrefs
 {
     public bool Dark { get; set; }
     public bool HideTray { get; set; }
-    public bool ShrinkFrames { get; set; }
+    public bool StartupAsked { get; set; }
+    public bool RunAtStartup { get; set; }
+    public bool StartInBackground { get; set; } = true;
+    public Guid? StartupPet { get; set; }
+    public bool MioAdded { get; set; }
 
     static string FilePath => Path.Combine(PetStore.Root, "prefs.json");
 

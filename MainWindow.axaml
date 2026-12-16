@@ -29,7 +29,20 @@
       </DockPanel>
     </TabItem>
     <TabItem Header="Preferences">
+      <ScrollViewer>
       <StackPanel Margin="16" Spacing="14">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="Start when the computer starts" VerticalAlignment="Center" />
+          <ToggleSwitch Grid.Column="1" Name="StartupSwitch" OnContent="" OffContent="" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="Start in the background" VerticalAlignment="Center" />
+          <ToggleSwitch Grid.Column="1" Name="BackgroundSwitch" OnContent="" OffContent="" />
+        </Grid>
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="Pet to start with" VerticalAlignment="Center" />
+          <ComboBox Grid.Column="1" Name="StartupPetBox" MinWidth="160" />
+        </Grid>
         <Grid ColumnDefinitions="*,Auto">
           <TextBlock Text="Dark mode" VerticalAlignment="Center" />
           <ToggleSwitch Grid.Column="1" Name="DarkSwitch" OnContent="" OffContent="" />
@@ -38,15 +51,10 @@
           <TextBlock Text="Don't show tray icon" VerticalAlignment="Center" />
           <ToggleSwitch Grid.Column="1" Name="HideTraySwitch" OnContent="" OffContent="" />
         </Grid>
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Text="Save memory by shrinking large frames" VerticalAlignment="Center" />
-          <ToggleSwitch Grid.Column="1" Name="ShrinkSwitch" OnContent="" OffContent="" />
-        </Grid>
-        <TextBlock Opacity="0.7" TextWrapping="Wrap"
-                   Text="Shrinking is off by default, so frames are used exactly as they are. Turn it on to decode frames that are bigger than the pet is drawn down to the drawn size. It applies the next time you run a pet." />
         <TextBlock Opacity="0.7" TextWrapping="Wrap"
                    Text="With the tray icon on, closing this window keeps Pet Maker running in the background. With it off, closing this window quits the app." />
       </StackPanel>
+      </ScrollViewer>
     </TabItem>
   </TabControl>
 </Window>

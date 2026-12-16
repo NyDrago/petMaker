@@ -55,6 +55,7 @@ public sealed class PetStore
 
     string IndexPath => Path.Combine(Root, "pets.json");
     public List<PetDef> Pets { get; private set; } = new();
+    public bool LoadFailed { get; private set; }
 
     public string ImagePath(PetDef pet) => Path.Combine(Root, pet.ImageFile);
     public string FramePath(string file) => Path.Combine(Root, file);
@@ -66,7 +67,7 @@ public sealed class PetStore
             if (File.Exists(IndexPath))
                 Pets = JsonSerializer.Deserialize<List<PetDef>>(File.ReadAllText(IndexPath)) ?? new();
         }
-        catch { Pets = new(); }
+        catch { Pets = new(); LoadFailed = true; }
         Pets.RemoveAll(p => !File.Exists(ImagePath(p)));
     }
 

@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Styling;
+using Avalonia.Threading;
 
 namespace PetMaker;
 
@@ -32,13 +33,31 @@ public partial class App : Application
             _desktop = desktop;
             desktop.ShutdownMode = ShutdownMode.OnMainWindowClose;
             _main = new MainWindow();
-            desktop.MainWindow = _main;
 
             var icon = LoadIcon();
             _main.Icon = icon;
             BuildTray(icon);
+            Start(desktop.Args?.Contains(Autostart.Flag) == true);
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    void Start(bool atStartup)
+    {
+        var petRunning = atStartup && _main!.RunStartupPet();
+        var hidden = atStartup && Prefs.StartInBackground && (TrayVisible || petRunning);
+        if (!hidden)
+        {
+            _desktop!.MainWindow = _main;
+            return;
+        }
+
+        // With no tray icon and no window, closing the last pet would leave an unreachable app.
+        _main!.PetsChanged += () =>
+        {
+            if (!Exiting && !_main.IsVisible && !TrayVisible && _main.RunningPets.Count == 0)
+                Dispatcher.UIThread.Post(ExitApp);
+        };
     }
 
     public void ApplyTheme() =>
@@ -51,7 +70,8 @@ public partial class App : Application
 
     public void ShowMain()
     {
-        if (_main is null) return;
+        if (_main is null || _desktop is null) return;
+        _desktop.MainWindow ??= _main;
         _main.Show();
         if (_main.WindowState == WindowState.Minimized) _main.WindowState = WindowState.Normal;
         _main.Activate();

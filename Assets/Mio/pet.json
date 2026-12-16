@@ -1,0 +1,94 @@
+{
+  "Id": "949f1bf3-46bc-4aeb-85e7-3bbdffb84c32",
+  "Name": "mio",
+  "ImageFile": "949f1bf3-46bc-4aeb-85e7-3bbdffb84c32.png",
+  "Size": 256,
+  "Speed": 45,
+  "WalkOverTaskbar": false,
+  "Gravity": false,
+  "WalkUrge": 50,
+  "SitUrge": 0,
+  "LayUrge": 0,
+  "SitSame": true,
+  "LaySame": true,
+  "ClimbEnabled": false,
+  "ClimbUrge": 30,
+  "ClimbMode": "separate",
+  "SlopeSteepness": 60,
+  "Directional": false,
+  "SlightGravity": true,
+  "Directions": {
+    "walkup": {
+      "Source": "own",
+      "Rotation": 0,
+      "FlipX": false,
+      "FlipY": false
+    },
+    "walkdown": {
+      "Source": "own",
+      "Rotation": 0,
+      "FlipX": false,
+      "FlipY": false
+    },
+    "walkupright": {
+      "Source": "own",
+      "Rotation": 0,
+      "FlipX": false,
+      "FlipY": false
+    },
+    "walkupleft": {
+      "Source": "own",
+      "Rotation": 0,
+      "FlipX": false,
+      "FlipY": false
+    },
+    "walkdownright": {
+      "Source": "own",
+      "Rotation": 0,
+      "FlipX": false,
+      "FlipY": false
+    },
+    "walkdownleft": {
+      "Source": "own",
+      "Rotation": 0,
+      "FlipX": false,
+      "FlipY": false
+    }
+  },
+  "Animations": {
+    "idle": {
+      "Frames": [
+        "949f1bf3-46bc-4aeb-85e7-3bbdffb84c32_idle_665ff9b6_000.png",
+        "949f1bf3-46bc-4aeb-85e7-3bbdffb84c32_idle_665ff9b6_001.png",
+        "949f1bf3-46bc-4aeb-85e7-3bbdffb84c32_idle_665ff9b6_002.png"
+      ],
+      "Anchors": [
+        null,
+        null,
+        null
+      ],
+      "Fps": 3.5,
+      "Mirror": false
+    },
+    "walk": {
+      "Frames": [
+        "949f1bf3-46bc-4aeb-85e7-3bbdffb84c32_walk_9115abe3_000.png",
+        "949f1bf3-46bc-4aeb-85e7-3bbdffb84c32_walk_9115abe3_001.png",
+        "949f1bf3-46bc-4aeb-85e7-3bbdffb84c32_walk_9115abe3_002.png",
+        "949f1bf3-46bc-4aeb-85e7-3bbdffb84c32_walk_9115abe3_003.png",
+        "949f1bf3-46bc-4aeb-85e7-3bbdffb84c32_walk_9115abe3_004.png",
+        "949f1bf3-46bc-4aeb-85e7-3bbdffb84c32_walk_9115abe3_005.png"
+      ],
+      "Anchors": [
+        null,
+        null,
+        null,
+        null,
+        null,
+        null
+      ],
+      "Fps": 8,
+      "Mirror": true
+    }
+  }
+}
