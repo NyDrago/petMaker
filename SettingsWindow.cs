@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 
 namespace PetMaker;
@@ -32,6 +33,16 @@ public sealed class SettingsWindow : Window
     readonly ComboBox _climbMode;
     readonly NumericUpDown _climbUrge;
     readonly NumericUpDown _slope;
+    readonly CheckBox _slight;
+    readonly CheckBox _directional;
+    readonly TextBlock _slopeNote;
+    readonly Dictionary<string, ComboBox> _dirSource = new();
+    readonly Dictionary<string, NumericUpDown> _dirRotation = new();
+    readonly Dictionary<string, CheckBox> _dirFlipX = new();
+    readonly Dictionary<string, CheckBox> _dirFlipY = new();
+    readonly Dictionary<string, List<string>> _dirKeys = new();
+    readonly Dictionary<string, Action> _dirRefresh = new();
+    readonly Dictionary<string, Bitmap?> _previewBitmaps = new();
     readonly TextBlock _error;
 
     public SettingsWindow(PetStore store, PetDef pet, int size, int speed)
@@ -72,6 +83,27 @@ public sealed class SettingsWindow : Window
             SelectedIndex = Math.Max(0, Array.IndexOf(ClimbModes, pet.ClimbMode)),
             MinWidth = 340,
         };
+        _slight = new CheckBox { IsChecked = pet.SlightGravity && !pet.Gravity };
+        _directional = new CheckBox { IsChecked = pet.Directional };
+        _slopeNote = new TextBlock
+        {
+            Text = "Locked: directional walking allows every direction.",
+            Opacity = 0.7,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = false,
+        };
+        _slight.IsEnabled = _gravity.IsChecked != true;
+        _gravity.IsEnabled = _slight.IsChecked != true;
+        _gravity.IsCheckedChanged += (_, _) =>
+        {
+            if (_gravity.IsChecked == true) _slight.IsChecked = false;
+            _slight.IsEnabled = _gravity.IsChecked != true;
+        };
+        _slight.IsCheckedChanged += (_, _) =>
+        {
+            if (_slight.IsChecked == true) _gravity.IsChecked = false;
+            _gravity.IsEnabled = _slight.IsChecked != true;
+        };
         _error = new TextBlock { Foreground = Brushes.IndianRed, TextWrapping = TextWrapping.Wrap };
 
         var grid = NewForm();
@@ -79,9 +111,39 @@ public sealed class SettingsWindow : Window
         AddFormRow(grid, "Size (px, largest frame)", _size);
         AddFormRow(grid, "Walk speed (px/second)", _speed);
         AddFormRow(grid, "Walk urge (0 = always idle, 100 = always walking)", _urge);
-        AddFormRow(grid, "Slope steepness (how steeply they walk up or down: 0 = flat, 100 = straight)", _slope);
+        AddFormRow(grid, "Slope steepness (how steeply walking can go up or down, 0 = flat)", new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { _slope, _slopeNote },
+        });
         AddFormRow(grid, "Can cover the taskbar", _taskbar);
         AddFormRow(grid, "Gravity (falls and stays on the bottom)", _gravity);
+
+        var info = new Button
+        {
+            Content = "i",
+            Width = 28,
+            Height = 28,
+            Padding = new Thickness(0),
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Flyout = new Flyout
+            {
+                Content = new TextBlock
+                {
+                    Text = "Slight gravity: when you pick a pet up and let go, it falls with its fall animation, but only part of the way. It lands on a random lower spot, never too close to where you dropped it. After landing it walks around the whole screen again as usual, with no floor. It can't be combined with normal gravity, which makes pets fall all the way and stay on the bottom, so turning one on turns the other off.",
+                    MaxWidth = 340,
+                    TextWrapping = TextWrapping.Wrap,
+                },
+            },
+        };
+        AddFormRow(grid, "Slight gravity (dropped pets fall part of the way)", new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            Children = { _slight, info },
+        });
 
         AddSpanned(grid, new TextBlock
         {
@@ -91,7 +153,7 @@ public sealed class SettingsWindow : Window
         });
 
         foreach (var (key, label) in AnimationSlots.All)
-            if (!AnimationSlots.IsRest(key) && !AnimationSlots.IsClimb(key))
+            if (!AnimationSlots.IsRest(key) && !AnimationSlots.IsClimb(key) && !AnimationSlots.IsDirection(key))
                 AddFormRow(grid, label, BuildSlot(key));
 
         AddSpanned(grid, BuildGroup("Sitting", _sitUrge, "sit", "sitfree", _sitSame));
@@ -113,24 +175,226 @@ public sealed class SettingsWindow : Window
             Children = { cancel, save },
         };
 
-        var scroll = new ScrollViewer
+        var general = new ScrollViewer
         {
             HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            Content = new StackPanel
-            {
-                Margin = new Thickness(16),
-                Spacing = 16,
-                Children = { grid, _error },
-            },
+            Content = new StackPanel { Margin = new Thickness(16), Spacing = 16, Children = { grid } },
         };
 
-        var root = new Grid { RowDefinitions = new RowDefinitions("*,Auto") };
-        Grid.SetRow(scroll, 0);
-        Grid.SetRow(buttons, 1);
-        root.Children.Add(scroll);
+        var directional = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = new StackPanel { Margin = new Thickness(16), Spacing = 16, Children = { BuildDirectionalTab() } },
+        };
+
+        var tabs = new TabControl();
+        tabs.Items.Add(new TabItem { Header = "General", Content = general });
+        tabs.Items.Add(new TabItem { Header = "Directional walking", Content = directional });
+
+        _error.Margin = new Thickness(16, 0);
+        var root = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
+        Grid.SetRow(tabs, 0);
+        Grid.SetRow(_error, 1);
+        Grid.SetRow(buttons, 2);
+        root.Children.Add(tabs);
+        root.Children.Add(_error);
         root.Children.Add(buttons);
         Content = root;
+
+        Closed += (_, _) =>
+        {
+            foreach (var bitmap in _previewBitmaps.Values) bitmap?.Dispose();
+        };
+    }
+
+    Control BuildDirectionalTab()
+    {
+        var form = NewForm();
+        AddFormRow(form, "Enable directional walking (needs gravity off)", _directional);
+
+        var intro = new TextBlock
+        {
+            Text = "When this is on, pets walk in every direction and play the animation that matches. Slope steepness is locked because every direction is allowed. Left and right use the normal walk animation. For each direction use its own frames, or copy another animation rotated and mirrored. The arrow shows which way the pet moves, and the preview shows how a copied animation will look.",
+            TextWrapping = TextWrapping.Wrap,
+            Opacity = 0.7,
+        };
+
+        var cards = new StackPanel { Spacing = 12 };
+        foreach (var (key, label, arrow, angle) in AnimationSlots.Directions)
+            cards.Children.Add(BuildDirection(key, label, arrow, angle));
+
+        void Refresh()
+        {
+            var on = _directional.IsChecked == true;
+            cards.IsEnabled = on;
+            _slope.IsEnabled = !on;
+            _slopeNote.IsVisible = on;
+        }
+
+        _directional.IsCheckedChanged += (_, _) => Refresh();
+        Refresh();
+
+        return new StackPanel { Spacing = 12, Children = { form, intro, cards } };
+    }
+
+    Control BuildDirection(string key, string label, string arrow, double angle)
+    {
+        var own = BuildSlot(key);
+
+        var keys = new List<string> { "own", "walk" };
+        keys.AddRange(AnimationSlots.Directions.Select(d => d.Key).Where(k => k != key));
+        _dirKeys[key] = keys;
+        var names = keys.Select(k => k switch
+        {
+            "own" => "Own frames",
+            "walk" => "Copy of Walk (left and right)",
+            _ => "Copy of " + AnimationSlots.Directions.First(d => d.Key == k).Label,
+        }).ToArray();
+
+        _pet.Directions.TryGetValue(key, out var saved);
+        var source = new ComboBox
+        {
+            ItemsSource = names,
+            SelectedIndex = Math.Max(0, keys.IndexOf(saved?.Source ?? "own")),
+            MinWidth = 260,
+        };
+        var rotation = new NumericUpDown
+        {
+            Minimum = -180,
+            Maximum = 180,
+            Increment = 5,
+            Value = (decimal)(saved?.Rotation ?? 0),
+            FormatString = "0",
+            MinWidth = 120,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        var flipX = new CheckBox { Content = "Mirror left-right", IsChecked = saved?.FlipX == true };
+        var flipY = new CheckBox { Content = "Mirror up-down", IsChecked = saved?.FlipY == true };
+        _dirSource[key] = source;
+        _dirRotation[key] = rotation;
+        _dirFlipX[key] = flipX;
+        _dirFlipY[key] = flipY;
+
+        var preview = new Image { Width = 88, Height = 88, Stretch = Stretch.Uniform };
+        var copyPanel = new StackPanel
+        {
+            Spacing = 6,
+            Children = { Labeled("Rotate (degrees)", rotation), flipX, flipY },
+        };
+
+        void Refresh()
+        {
+            var copy = source.SelectedIndex > 0;
+            own.IsVisible = !copy;
+            copyPanel.IsVisible = copy;
+
+            var sourceKey = copy ? keys[source.SelectedIndex] : key;
+            _previewBitmaps.TryGetValue(key, out var old);
+            Bitmap? bitmap = null;
+            if (FirstFramePath(sourceKey) is { } path)
+            {
+                try { bitmap = new Bitmap(path); }
+                catch { }
+            }
+            preview.Source = bitmap;
+            _previewBitmaps[key] = bitmap;
+            old?.Dispose();
+
+            preview.RenderTransform = new TransformGroup
+            {
+                Children =
+                {
+                    new ScaleTransform(copy && flipX.IsChecked == true ? -1 : 1, copy && flipY.IsChecked == true ? -1 : 1),
+                    new RotateTransform(copy ? (double)(rotation.Value ?? 0) : 0),
+                },
+            };
+        }
+
+        source.SelectionChanged += (_, _) =>
+        {
+            if (source.SelectedIndex > 0)
+            {
+                var from = keys[source.SelectedIndex];
+                var fromAngle = from == "walk" ? 0 : AnimationSlots.Directions.First(d => d.Key == from).Angle;
+                rotation.Value = (decimal)NormalizeAngle(angle - fromAngle);
+            }
+            Refresh();
+        };
+        rotation.ValueChanged += (_, _) => Refresh();
+        flipX.IsCheckedChanged += (_, _) => Refresh();
+        flipY.IsCheckedChanged += (_, _) => Refresh();
+        _dirRefresh[key] = Refresh;
+        Refresh();
+
+        var arrowBox = new StackPanel
+        {
+            Spacing = 2,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = arrow, FontSize = 40, HorizontalAlignment = HorizontalAlignment.Center },
+                new TextBlock { Text = $"Moves {label.ToLowerInvariant()}", HorizontalAlignment = HorizontalAlignment.Center },
+            },
+        };
+        var previewBox = new Border
+        {
+            Width = 96,
+            Height = 96,
+            ClipToBounds = true,
+            BorderBrush = Brushes.Gray,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(4),
+            Child = preview,
+        };
+        var right = new StackPanel { Spacing = 8, Children = { Labeled("Animation", source), own, copyPanel } };
+
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*"), ColumnSpacing = 16 };
+        Grid.SetColumn(arrowBox, 0);
+        Grid.SetColumn(previewBox, 1);
+        Grid.SetColumn(right, 2);
+        row.Children.Add(arrowBox);
+        row.Children.Add(previewBox);
+        row.Children.Add(right);
+
+        return new Border
+        {
+            Padding = new Thickness(12),
+            BorderBrush = Brushes.Gray,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            Child = row,
+        };
+    }
+
+    static Control Labeled(string text, Control control) => new StackPanel
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 8,
+        Children = { new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center }, control },
+    };
+
+    static double NormalizeAngle(double degrees)
+    {
+        degrees %= 360;
+        if (degrees > 180) degrees -= 360;
+        if (degrees <= -180) degrees += 360;
+        return degrees;
+    }
+
+    string? FirstFramePath(string sourceKey)
+    {
+        if (_staged.TryGetValue(sourceKey, out var staged))
+            return staged.Count > 0 ? staged[0] : sourceKey == "walk" ? _store.ImagePath(_pet) : null;
+        if (_pet.Animations.TryGetValue(sourceKey, out var anim) && anim.Frames.Count > 0)
+            return _store.FramePath(anim.Frames[0]);
+        return sourceKey == "walk" ? _store.ImagePath(_pet) : null;
+    }
+
+    void RefreshDirections()
+    {
+        foreach (var refresh in _dirRefresh.Values) refresh();
     }
 
     static Grid NewForm() => new()
@@ -198,7 +462,7 @@ public sealed class SettingsWindow : Window
         var downLabel = AddFormRow(form, "Climb down animation", down);
         AddSpanned(form, new TextBlock
         {
-            Text = "Climbs use the slope steepness from the main settings. Use Set point… on a climb animation to mark where the pet should stand when the climb ends. The pet moves there when the animation finishes so nothing jumps. Mark the last frame, and the first frame too when one animation is played backwards. Frames without a point leave the pet where it is.",
+            Text = "Climbs go straight up or down, for pets that can't walk steeply. Use Set point… on a climb animation to mark where the pet should stand when the climb ends. The pet moves there when the animation finishes so nothing jumps. Mark the last frame, and the first frame too when one animation is played backwards. Frames without a point leave the pet where it is.",
             TextWrapping = TextWrapping.Wrap,
             Opacity = 0.7,
         });
@@ -282,6 +546,7 @@ public sealed class SettingsWindow : Window
             _staged[key] = new List<string>();
             _anchors.Remove(key);
             RefreshCount(key);
+            RefreshDirections();
         };
 
         RefreshCount(key);
@@ -375,6 +640,7 @@ public sealed class SettingsWindow : Window
             _staged[key] = result.Paths;
             _anchors[key] = result.Anchors;
             RefreshCount(key);
+            RefreshDirections();
         }
         catch (Exception ex) { _error.Text = $"Couldn't open frames: {ex.Message}"; }
     }
@@ -383,6 +649,15 @@ public sealed class SettingsWindow : Window
     {
         try
         {
+            foreach (var (key, label, _, _) in AnimationSlots.Directions)
+            {
+                var chosen = _dirKeys[key][Math.Max(0, _dirSource[key].SelectedIndex)];
+                if (chosen is "own" or "walk" || _dirSource[chosen].SelectedIndex <= 0) continue;
+                var chosenLabel = AnimationSlots.Directions.First(d => d.Key == chosen).Label;
+                _error.Text = $"{label} copies {chosenLabel}, which is itself a copy. Copy a direction that has its own frames.";
+                return;
+            }
+
             var name = _name.Text?.Trim();
             if (!string.IsNullOrEmpty(name)) _pet.Name = name;
             _pet.Size = (int)(_size.Value ?? 0);
@@ -394,6 +669,18 @@ public sealed class SettingsWindow : Window
             _pet.LaySame = _laySame.IsChecked == true;
             _pet.WalkOverTaskbar = _taskbar.IsChecked == true;
             _pet.Gravity = _gravity.IsChecked == true;
+            _pet.Directional = _directional.IsChecked == true;
+            _pet.SlightGravity = _slight.IsChecked == true && _gravity.IsChecked != true;
+            foreach (var (key, _, _, _) in AnimationSlots.Directions)
+            {
+                _pet.Directions[key] = new DirectionDef
+                {
+                    Source = _dirKeys[key][Math.Max(0, _dirSource[key].SelectedIndex)],
+                    Rotation = (double)(_dirRotation[key].Value ?? 0),
+                    FlipX = _dirFlipX[key].IsChecked == true,
+                    FlipY = _dirFlipY[key].IsChecked == true,
+                };
+            }
             _pet.ClimbEnabled = _climbOn.IsChecked == true;
             _pet.ClimbUrge = (int)(_climbUrge.Value ?? 0);
             _pet.SlopeSteepness = (int)(_slope.Value ?? 60);

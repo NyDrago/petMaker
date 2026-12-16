@@ -103,4 +103,25 @@ public static class InputShape
             _disabled = true;
         }
     }
+
+    public static void Clear(IntPtr windowId)
+    {
+        if (_disabled || windowId == IntPtr.Zero) return;
+        try
+        {
+            if (_display == IntPtr.Zero) _display = XOpenDisplay(IntPtr.Zero);
+            if (_display == IntPtr.Zero)
+            {
+                _disabled = true;
+                return;
+            }
+
+            XShapeCombineMask(_display, windowId, ShapeInput, 0, 0, IntPtr.Zero, ShapeSet);
+            XFlush(_display);
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            _disabled = true;
+        }
+    }
 }

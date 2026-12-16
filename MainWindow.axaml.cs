@@ -123,7 +123,7 @@ public partial class MainWindow : Window
         {
             int largest;
             using (var sprites = PetSprites.Load(_store, item.Def))
-                largest = Math.Min(256, sprites.MaxSide);
+                largest = Math.Min(256, sprites.BaseMaxSide);
 
             var size = item.Def.Size > 0 ? item.Def.Size : largest;
             var speed = item.Def.Speed > 0 ? item.Def.Speed : PetWindow.DefaultSpeed;
@@ -151,10 +151,10 @@ public partial class MainWindow : Window
         try
         {
             var sprites = PetSprites.Load(_store, item.Def);
-            var size = item.Def.Size > 0 ? item.Def.Size : Math.Min(256, sprites.MaxSide);
+            var size = item.Def.Size > 0 ? item.Def.Size : Math.Min(256, sprites.BaseMaxSide);
             var speed = item.Def.Speed > 0 ? item.Def.Speed : PetWindow.DefaultSpeed;
 
-            var win = new PetWindow(sprites, size, item.Def.WalkOverTaskbar, item.Def.Gravity, speed, item.Def.WalkUrge, item.Def.SitUrge, item.Def.LayUrge, item.Def.SitSame, item.Def.LaySame, item.Def.ClimbEnabled, item.Def.ClimbUrge, item.Def.ClimbMode, item.Def.SlopeSteepness);
+            var win = new PetWindow(sprites, size, item.Def.WalkOverTaskbar, item.Def.Gravity, speed, item.Def.WalkUrge, item.Def.SitUrge, item.Def.LayUrge, item.Def.SitSame, item.Def.LaySame, item.Def.ClimbEnabled, item.Def.ClimbUrge, item.Def.ClimbMode, item.Def.SlopeSteepness, item.Def.Directional, item.Def.SlightGravity);
             _pets.Add((item.Def, win));
             win.Closed += (_, _) =>
             {

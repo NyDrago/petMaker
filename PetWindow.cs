@@ -35,6 +35,8 @@ public sealed class PetWindow : Window
     readonly string _climbMode;
     readonly double _slope;
     readonly double _maxAngle;
+    readonly bool _directional;
+    readonly bool _slightGravity;
 
     readonly Dictionary<string, byte[]?> _masks = new();
     IntPtr _xid;
@@ -61,10 +63,14 @@ public sealed class PetWindow : Window
     int _climbDir;
     bool _climbReverse;
     bool _reverse;
-    bool _vertical;
+    bool _directionClip;
+    bool _dropping;
+    double _dropTarget;
 
-    public PetWindow(PetSprites sprites, int size, bool coverTaskbar, bool gravity, int speed, int walkUrge = 60, int sitUrge = 0, int layUrge = 0, bool sitSame = true, bool laySame = true, bool climbEnabled = false, int climbUrge = 30, string climbMode = "separate", int slope = 60)
+    public PetWindow(PetSprites sprites, int size, bool coverTaskbar, bool gravity, int speed, int walkUrge = 60, int sitUrge = 0, int layUrge = 0, bool sitSame = true, bool laySame = true, bool climbEnabled = false, int climbUrge = 30, string climbMode = "separate", int slope = 60, bool directional = false, bool slightGravity = false)
     {
+        _directional = directional;
+        _slightGravity = slightGravity && !gravity;
         _climbOn = climbEnabled;
         _climbUrge = Math.Clamp(climbUrge, 0, 100) / 100.0;
         _climbMode = climbMode;
@@ -89,7 +95,7 @@ public sealed class PetWindow : Window
         CanResize = false;
         SizeToContent = SizeToContent.WidthAndHeight;
 
-        _scale = (double)size / Math.Max(1, sprites.MaxSide);
+        _scale = (double)size / Math.Max(1, sprites.BaseMaxSide);
         _boxW = Math.Max(1, Math.Round(sprites.MaxWidth * _scale));
         _boxH = Math.Max(1, Math.Round(sprites.MaxHeight * _scale));
 
@@ -153,6 +159,7 @@ public sealed class PetWindow : Window
             _pose = "idle";
             _timeLeft = 0.6;
             _clock.Restart();
+            if (_slightGravity) BeginDrop();
         };
 
         _timer.Tick += (_, _) => Step();
@@ -206,6 +213,12 @@ public sealed class PetWindow : Window
         if (key == _shapeKey) return;
         _shapeKey = key;
 
+        if (string.IsNullOrEmpty(path))
+        {
+            InputShape.Clear(_xid);
+            return;
+        }
+
         if (MaskFor(path, flip, width, height) is not { } bits) return;
         var (w, h) = WindowPixels();
         InputShape.Apply(_xid, bits, width, height, (w - width) / 2, h - height);
@@ -236,7 +249,7 @@ public sealed class PetWindow : Window
         return AnchorPx(_pose)?.Y;
     }
 
-    void ApplyFlip() => _flip.ScaleX = ((!_vertical && _faceLeft) ^ _clip.Mirror) ? -1 : 1;
+    void ApplyFlip() => _flip.ScaleX = ((!_directionClip && _faceLeft) ^ _clip.Mirror) ? -1 : 1;
 
     void ShowFrame()
     {
@@ -252,9 +265,16 @@ public sealed class PetWindow : Window
         var next = _sprites.Get(slot);
         if (!ReferenceEquals(next, _clip) || reverse != _reverse)
         {
+            if (_clip.Rotated || next.Rotated)
+            {
+                var from = _clip.Frames[Math.Min(_frame, _clip.Frames.Length - 1)].PixelSize.Height / 2.0;
+                var to = next.Frames[reverse ? next.Frames.Length - 1 : 0].PixelSize.Height / 2.0;
+                _y += (to - from) * _scale * RenderScaling;
+            }
+
             _clip = next;
             _reverse = reverse;
-            _vertical = slot is "walkup" or "walkdown" && _sprites.Has(slot);
+            _directionClip = AnimationSlots.IsDirection(slot) && _sprites.Has(slot);
             _frame = reverse ? next.Frames.Length - 1 : 0;
             _frameTime = 0;
             ShowFrame();
@@ -299,17 +319,24 @@ public sealed class PetWindow : Window
         ApplyFlip();
     }
 
-    string WalkSlot()
+    string DirectionSlot()
     {
-        if (Math.Abs(_dy) <= Math.Abs(_dx)) return "walk";
-        var vertical = _dy < 0 ? "walkup" : "walkdown";
-        return _sprites.Has(vertical) ? vertical : "walk";
+        var angle = Math.Atan2(_dy, _dx) * 180 / Math.PI;
+        var key = (int)Math.Round(angle / 45.0) switch
+        {
+            -3 => "walkupleft",
+            -2 => "walkup",
+            -1 => "walkupright",
+            1 => "walkdownright",
+            2 => "walkdown",
+            3 => "walkdownleft",
+            _ => "walk",
+        };
+        return _sprites.Has(key) ? key : "walk";
     }
 
     bool StartClimb(double minY, double maxY)
     {
-        if (_slope < 0.05) return false;
-
         var room = 60 * RenderScaling;
         var canUp = _climbMode != "down" && _y - minY > room;
         var canDown = _climbMode != "up" && maxY - _y > room;
@@ -320,11 +347,10 @@ public sealed class PetWindow : Window
         _climbReverse = dir == 1 && _climbMode == "reversed";
         _climbSlot = dir == -1 || _climbMode == "reversed" ? "climbup" : "climbdown";
 
-        var sideways = Math.Cos(_maxAngle) * (_rng.NextDouble() < 0.5 ? -1 : 1);
         _walking = true;
         _pose = "idle";
         _timeLeft = 2 + _rng.NextDouble() * 3;
-        SetHeading(sideways, dir * Math.Sin(_maxAngle));
+        SetHeading(0, dir);
         return true;
     }
 
@@ -384,6 +410,11 @@ public sealed class PetWindow : Window
         if (_gravity)
         {
             SetHeading(_rng.NextDouble() < 0.5 ? -1 : 1, 0);
+        }
+        else if (_directional)
+        {
+            var angle = _rng.NextDouble() * 2 * Math.PI;
+            SetHeading(Math.Cos(angle), Math.Sin(angle));
         }
         else
         {
@@ -445,6 +476,38 @@ public sealed class PetWindow : Window
         }
     }
 
+    void BeginDrop()
+    {
+        if (WalkArea() is not { } area) return;
+
+        var (_, h) = WindowPixels();
+        var floor = Math.Max(area.Y, area.Bottom - h);
+        var remaining = floor - _y;
+        if (remaining < 1) return;
+
+        var minimum = Math.Min(remaining, Math.Max(60 * RenderScaling, remaining * 0.2));
+        _dropTarget = _y + minimum + _rng.NextDouble() * (remaining - minimum);
+        _dropping = true;
+        _falling = true;
+        _vy = 0;
+    }
+
+    void StepDrop(double dt)
+    {
+        _falling = true;
+        _vy += GravityPull * RenderScaling * dt;
+        _y += _vy * dt;
+        if (_y < _dropTarget) return;
+
+        _y = _dropTarget;
+        _vy = 0;
+        _falling = false;
+        _dropping = false;
+        _walking = false;
+        _pose = "idle";
+        _timeLeft = 0.5;
+    }
+
     void Step()
     {
         var dt = Math.Min(_clock.Elapsed.TotalSeconds, 0.1);
@@ -473,7 +536,7 @@ public sealed class PetWindow : Window
         {
             if (ClimbFinished()) EndClimb();
         }
-        else if (_timeLeft <= 0)
+        else if (_timeLeft <= 0 && !_dropping)
         {
             var grounded = !_gravity || (!_falling && _y >= maxY - 0.5);
             NextState(grounded, _gravity && !_coverTaskbar && grounded, minY, maxY);
@@ -488,7 +551,8 @@ public sealed class PetWindow : Window
             resting = true;
         }
 
-        if (resting)
+        if (_dropping) StepDrop(dt);
+        else if (resting)
         {
             _falling = false;
             _vy = 0;
@@ -505,7 +569,7 @@ public sealed class PetWindow : Window
 
         var climbing = _climbDir != 0;
         var hasClimbClip = climbing && _sprites.Has(_climbSlot);
-        var slot = _falling ? "fall" : climbing ? (hasClimbClip ? _climbSlot : "walk") : _walking ? WalkSlot() : _pose;
+        var slot = _falling ? "fall" : climbing ? (hasClimbClip ? _climbSlot : "walk") : _walking ? (_directional ? DirectionSlot() : "walk") : _pose;
         UpdateAnimation(slot, dt, hasClimbClip && _climbReverse);
         UpdateShape();
     }

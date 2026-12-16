@@ -16,6 +16,14 @@ public sealed class AnimationDef
     public bool Mirror { get; set; }
 }
 
+public sealed class DirectionDef
+{
+    public string Source { get; set; } = "own";
+    public double Rotation { get; set; }
+    public bool FlipX { get; set; }
+    public bool FlipY { get; set; }
+}
+
 public sealed class PetDef
 {
     public Guid Id { get; set; } = Guid.NewGuid();
@@ -34,6 +42,9 @@ public sealed class PetDef
     public int ClimbUrge { get; set; } = 30;
     public string ClimbMode { get; set; } = "separate";
     public int SlopeSteepness { get; set; } = 60;
+    public bool Directional { get; set; }
+    public bool SlightGravity { get; set; }
+    public Dictionary<string, DirectionDef> Directions { get; set; } = new();
     public Dictionary<string, AnimationDef> Animations { get; set; } = new();
 }
 
