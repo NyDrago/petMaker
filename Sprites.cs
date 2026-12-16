@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using SkiaSharp;
+using System.Text.Json;
 
 namespace PetMaker;
 
@@ -57,7 +59,11 @@ public sealed class PetSprites : IDisposable
 {
     readonly Dictionary<string, Clip> _clips = new();
     readonly List<Bitmap> _all = new();
+    static readonly Dictionary<string, PetSprites> Shared = new();
+
     readonly Clip _main;
+    string _cacheKey = "";
+    int _refs;
 
     public int MaxWidth { get; private set; }
     public int MaxHeight { get; private set; }
@@ -79,9 +85,74 @@ public sealed class PetSprites : IDisposable
             BaseMaxSide = Math.Max(BaseMaxSide, Math.Max(bitmap.PixelSize.Width, bitmap.PixelSize.Height));
     }
 
-    public static PetSprites Load(PetStore store, PetDef pet)
+    public static PetSprites Acquire(PetStore store, PetDef pet, int targetSide)
     {
-        var sprites = new PetSprites(new Bitmap(store.ImagePath(pet)), store.ImagePath(pet));
+        var key = JsonSerializer.Serialize(pet) + "|" + targetSide;
+        if (Shared.TryGetValue(key, out var found))
+        {
+            found._refs++;
+            return found;
+        }
+
+        var created = Load(store, pet, targetSide);
+        created._cacheKey = key;
+        created._refs = 1;
+        Shared[key] = created;
+        return created;
+    }
+
+    public void Release()
+    {
+        if (--_refs > 0) return;
+        if (_cacheKey.Length > 0) Shared.Remove(_cacheKey);
+        Dispose();
+    }
+
+    static (int Width, int Height)? ProbeSize(string path)
+    {
+        try
+        {
+            using var codec = SKCodec.Create(path);
+            return codec is null ? null : (codec.Info.Width, codec.Info.Height);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static int ProbeBaseMaxSide(PetStore store, PetDef pet)
+    {
+        var side = 0;
+
+        void Add(string path)
+        {
+            if (ProbeSize(path) is { } size) side = Math.Max(side, Math.Max(size.Width, size.Height));
+        }
+
+        Add(store.ImagePath(pet));
+        foreach (var (slot, anim) in pet.Animations)
+        {
+            if (pet.Directions.TryGetValue(slot, out var copied) && copied.Source != "own") continue;
+            foreach (var file in anim.Frames) Add(store.FramePath(file));
+        }
+        return Math.Max(1, side);
+    }
+
+    static Bitmap Open(string path, double factor)
+    {
+        if (factor >= 1) return new Bitmap(path);
+        if (ProbeSize(path) is not { } size) return new Bitmap(path);
+
+        using var stream = File.OpenRead(path);
+        return Bitmap.DecodeToWidth(stream, Math.Max(1, (int)Math.Round(size.Width * factor)));
+    }
+
+    public static PetSprites Load(PetStore store, PetDef pet, int targetSide = 0)
+    {
+        var baseSide = targetSide > 0 ? ProbeBaseMaxSide(store, pet) : 0;
+        var factor = targetSide > 0 && baseSide > targetSide ? (double)targetSide / baseSide : 1.0;
+        var sprites = new PetSprites(Open(store.ImagePath(pet), factor), store.ImagePath(pet));
         foreach (var (slot, anim) in pet.Animations)
         {
             if (pet.Directions.TryGetValue(slot, out var copied) && copied.Source != "own") continue;
@@ -91,7 +162,7 @@ public sealed class PetSprites : IDisposable
             var paths = new List<string>();
             for (var i = 0; i < anim.Frames.Count; i++)
             {
-                try { frames.Add(new Bitmap(store.FramePath(anim.Frames[i]))); }
+                try { frames.Add(Open(store.FramePath(anim.Frames[i]), factor)); }
                 catch { continue; }
                 paths.Add(store.FramePath(anim.Frames[i]));
                 anchors.Add(i < anim.Anchors.Count ? anim.Anchors[i] : null);

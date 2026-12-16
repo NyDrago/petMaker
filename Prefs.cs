@@ -6,6 +6,7 @@ public sealed class AppPrefs
 {
     public bool Dark { get; set; }
     public bool HideTray { get; set; }
+    public bool ShrinkFrames { get; set; }
 
     static string FilePath => Path.Combine(PetStore.Root, "prefs.json");
 

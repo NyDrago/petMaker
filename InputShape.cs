@@ -15,6 +15,15 @@ public static class InputShape
     static IntPtr _display;
     static bool _disabled;
 
+    public static bool Enabled { get; } = ShapeAllowed();
+
+    static bool ShapeAllowed()
+    {
+        if (Environment.GetEnvironmentVariable("PETMAKER_SHAPE") == "1") return true;
+        var session = Environment.GetEnvironmentVariable("XDG_SESSION_TYPE");
+        return session != "wayland" && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"));
+    }
+
     [DllImport("libX11.so.6")]
     static extern IntPtr XOpenDisplay(IntPtr name);
 
@@ -32,7 +41,7 @@ public static class InputShape
 
     public static IntPtr WindowId(Window window)
     {
-        if (_disabled || !OperatingSystem.IsLinux()) return IntPtr.Zero;
+        if (_disabled || !Enabled || !OperatingSystem.IsLinux()) return IntPtr.Zero;
         var handle = window.TryGetPlatformHandle();
         return handle is not null && handle.HandleDescriptor == "XID" ? handle.Handle : IntPtr.Zero;
     }

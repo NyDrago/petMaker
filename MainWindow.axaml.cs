@@ -67,6 +67,12 @@ public partial class MainWindow : Window
         var app = (App)Application.Current!;
         DarkSwitch.IsChecked = app.Prefs.Dark;
         HideTraySwitch.IsChecked = app.Prefs.HideTray;
+        ShrinkSwitch.IsChecked = app.Prefs.ShrinkFrames;
+        ShrinkSwitch.IsCheckedChanged += (_, _) =>
+        {
+            app.Prefs.ShrinkFrames = ShrinkSwitch.IsChecked == true;
+            app.Prefs.Save();
+        };
         DarkSwitch.IsCheckedChanged += (_, _) =>
         {
             app.Prefs.Dark = DarkSwitch.IsChecked == true;
@@ -121,9 +127,7 @@ public partial class MainWindow : Window
 
         try
         {
-            int largest;
-            using (var sprites = PetSprites.Load(_store, item.Def))
-                largest = Math.Min(256, sprites.BaseMaxSide);
+            var largest = Math.Min(256, PetSprites.ProbeBaseMaxSide(_store, item.Def));
 
             var size = item.Def.Size > 0 ? item.Def.Size : largest;
             var speed = item.Def.Speed > 0 ? item.Def.Speed : PetWindow.DefaultSpeed;
@@ -148,10 +152,13 @@ public partial class MainWindow : Window
     void RunSelected()
     {
         if (PetList.SelectedItem is not PetItem item) return;
+        PetSprites? sprites = null;
         try
         {
-            var sprites = PetSprites.Load(_store, item.Def);
-            var size = item.Def.Size > 0 ? item.Def.Size : Math.Min(256, sprites.BaseMaxSide);
+            var size = item.Def.Size > 0 ? item.Def.Size : Math.Min(256, PetSprites.ProbeBaseMaxSide(_store, item.Def));
+            var scaling = Screens.ScreenFromWindow(this)?.Scaling ?? 1.0;
+            var shrink = ((App)Application.Current!).Prefs.ShrinkFrames;
+            sprites = PetSprites.Acquire(_store, item.Def, shrink ? (int)Math.Ceiling(size * scaling) : 0);
             var speed = item.Def.Speed > 0 ? item.Def.Speed : PetWindow.DefaultSpeed;
 
             var win = new PetWindow(sprites, size, item.Def.WalkOverTaskbar, item.Def.Gravity, speed, item.Def.WalkUrge, item.Def.SitUrge, item.Def.LayUrge, item.Def.SitSame, item.Def.LaySame, item.Def.ClimbEnabled, item.Def.ClimbUrge, item.Def.ClimbMode, item.Def.SlopeSteepness, item.Def.Directional, item.Def.SlightGravity);
@@ -162,13 +169,23 @@ public partial class MainWindow : Window
                 RefreshRunning();
                 Status.Text = $"{_pets.Count} pet(s) running";
                 PetsChanged?.Invoke();
+                if (_pets.Count == 0)
+                {
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect();
+                }
             };
             win.Show();
             RefreshRunning();
             Status.Text = $"{_pets.Count} pet(s) running";
             PetsChanged?.Invoke();
         }
-        catch (Exception ex) { Status.Text = $"Run failed: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            sprites?.Release();
+            Status.Text = $"Run failed: {ex.Message}";
+        }
     }
 
     int StopPet(PetDef def)

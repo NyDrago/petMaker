@@ -14,7 +14,7 @@ public sealed class PetWindow : Window
     const double GravityPull = 2000;
 
     readonly Random _rng = new();
-    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
     readonly Stopwatch _clock = new();
     readonly ScaleTransform _flip = new(1, 1);
     readonly PetSprites _sprites;
@@ -40,7 +40,12 @@ public sealed class PetWindow : Window
 
     readonly Dictionary<string, byte[]?> _masks = new();
     IntPtr _xid;
-    string? _shapeKey;
+    Clip? _shapeClip;
+    int _shapeFrame = -1;
+    bool _shapeFlip;
+    byte[]? _shapeBits;
+    PixelRect? _areaCache;
+    long _areaStamp;
 
     Clip _clip;
     int _frame;
@@ -180,7 +185,7 @@ public sealed class PetWindow : Window
         Closed += (_, _) =>
         {
             _timer.Stop();
-            _sprites.Dispose();
+            _sprites.Release();
         };
     }
 
@@ -205,21 +210,26 @@ public sealed class PetWindow : Window
     {
         if (_xid == IntPtr.Zero || _frame >= _clip.Paths.Length) return;
 
-        var path = _clip.Paths[_frame];
         var flip = _flip.ScaleX < 0;
-        var width = Math.Max(1, (int)Math.Round(_image.Width * RenderScaling));
-        var height = Math.Max(1, (int)Math.Round(_image.Height * RenderScaling));
-        var key = $"{path}|{flip}|{width}|{height}";
-        if (key == _shapeKey) return;
-        _shapeKey = key;
+        if (ReferenceEquals(_clip, _shapeClip) && _frame == _shapeFrame && flip == _shapeFlip) return;
+        _shapeClip = _clip;
+        _shapeFrame = _frame;
+        _shapeFlip = flip;
 
+        var path = _clip.Paths[_frame];
         if (string.IsNullOrEmpty(path))
         {
+            _shapeBits = null;
             InputShape.Clear(_xid);
             return;
         }
 
+        var width = Math.Max(1, (int)Math.Round(_image.Width * RenderScaling));
+        var height = Math.Max(1, (int)Math.Round(_image.Height * RenderScaling));
         if (MaskFor(path, flip, width, height) is not { } bits) return;
+        if (_shapeBits is not null && bits.AsSpan().SequenceEqual(_shapeBits)) return;
+
+        _shapeBits = bits;
         var (w, h) = WindowPixels();
         InputShape.Apply(_xid, bits, width, height, (w - width) / 2, h - height);
     }
@@ -298,9 +308,14 @@ public sealed class PetWindow : Window
 
     PixelRect? WalkArea()
     {
+        var now = Environment.TickCount64;
+        if (_areaCache is { } cached && now - _areaStamp < 500) return cached;
+
         var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
         if (screen is null) return null;
-        return _coverTaskbar ? screen.Bounds : screen.WorkingArea;
+        _areaStamp = now;
+        _areaCache = _coverTaskbar ? screen.Bounds : screen.WorkingArea;
+        return _areaCache;
     }
 
     (int, int) WindowPixels()

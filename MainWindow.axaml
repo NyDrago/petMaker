@@ -38,6 +38,12 @@
           <TextBlock Text="Don't show tray icon" VerticalAlignment="Center" />
           <ToggleSwitch Grid.Column="1" Name="HideTraySwitch" OnContent="" OffContent="" />
         </Grid>
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="Save memory by shrinking large frames" VerticalAlignment="Center" />
+          <ToggleSwitch Grid.Column="1" Name="ShrinkSwitch" OnContent="" OffContent="" />
+        </Grid>
+        <TextBlock Opacity="0.7" TextWrapping="Wrap"
+                   Text="Shrinking is off by default, so frames are used exactly as they are. Turn it on to decode frames that are bigger than the pet is drawn down to the drawn size. It applies the next time you run a pet." />
         <TextBlock Opacity="0.7" TextWrapping="Wrap"
                    Text="With the tray icon on, closing this window keeps Pet Maker running in the background. With it off, closing this window quits the app." />
       </StackPanel>
